@@ -1,0 +1,3 @@
+# Screenie
+## License
+MIT
