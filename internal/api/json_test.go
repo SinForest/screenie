@@ -10,42 +10,51 @@ import (
 	"example.com/todo/screenie/internal/api"
 )
 
-func TestRectDecode(t *testing.T) {
+func TestPoint(t *testing.T) {
 	tcs := []struct {
-		name    string
-		inp     []byte
-		want    api.Rect
-		wantErr string
+		name          string
+		encoded       []byte
+		decoded       api.Point
+		wantDecodeErr string
 	}{
 		{
-			name: "string",
-			inp:  []byte(`"12x34"`),
-			want: api.Rect{12, 34},
+			name:    "string",
+			encoded: []byte(`"12x34"`),
+			decoded: api.Point{12, 34, true},
 		}, {
-			name: "json",
-			inp:  []byte(`{"x":7,"y":9}`),
-			want: api.Rect{7, 9},
+			name:    "json",
+			encoded: []byte(`{"x":7,"y":9}`),
+			decoded: api.Point{7, 9, false},
 		},
 		//TODO: add failure tests
 	}
 
 	for _, tc := range tcs {
-		t.Run(tc.name, func(t *testing.T) {
-			var got api.Rect
-			err := json.Unmarshal(tc.inp, &got)
+		t.Run(tc.name+"/decode", func(t *testing.T) {
+			var got api.Point
+			err := json.Unmarshal(tc.encoded, &got)
 			if err != nil {
-				if tc.wantErr == "" {
-					t.Errorf("did not want error, got %q", err)
+				if tc.wantDecodeErr == "" {
+					t.Errorf("did not decoded error, got %q", err)
 				}
-				if strings.Contains(err.Error(), tc.wantErr) {
+				if strings.Contains(err.Error(), tc.wantDecodeErr) {
 					return
 				}
-				t.Errorf("wanted error to contain %q, got %q", tc.wantErr, err)
+				t.Errorf("wanted error to contain %q, got %q", tc.wantDecodeErr, err)
 			}
-			if tc.wantErr != "" {
-				t.Errorf("did not get error, wanted %q", tc.wantErr)
+			if tc.wantDecodeErr != "" {
+				t.Errorf("did not get error, wanted %q", tc.wantDecodeErr)
 			}
-			if diff := cmp.Diff(tc.want, got); diff != "" {
+			if diff := cmp.Diff(tc.decoded, got); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+		t.Run(tc.name+"/encode", func(t *testing.T) {
+			got, err := json.Marshal(tc.decoded)
+			if err != nil {
+				t.Fatalf("failed to marshal json: %v", err)
+			}
+			if diff := cmp.Diff(tc.encoded, got); diff != "" {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
 		})

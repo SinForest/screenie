@@ -5,42 +5,49 @@ import (
 	"fmt"
 )
 
-type Rect struct {
-	X int `json:"x"`
-	Y int `json:"y"`
+type Point struct {
+	X             int  `json:"x"`
+	Y             int  `json:"y"`
+	StringEncoded bool `json:"-"`
 }
-type rect Rect
+type point Point
 
-func (r *Rect) DecodeFromString(str string) error {
+func (p *Point) DecodeFromString(str string) error {
 	var x, y int
 	if _, err := fmt.Sscanf(str, "%dx%d", &x, &y); err != nil {
-		return fmt.Errorf("invalid Rect string %q, expected \"<X>x<Y>\": %w", str, err)
+		return fmt.Errorf("invalid Point string %q, expected \"<X>x<Y>\": %w", str, err)
 	}
-	r.X, r.Y = x, y
+	p.X, p.Y = x, y
+	p.StringEncoded = true
 	return nil
 }
 
-func (r *Rect) DecodeFromPlain(p rect) error {
-	*r = Rect(p)
+func (p *Point) DecodeFromPlain(q point) error {
+	*p = Point(q)
+	p.StringEncoded = false
 	return nil
 }
 
-func (r *Rect) UnmarshalJSON(data []byte) error {
-	return UnmarshalStringOrObject(data, r)
+func (p *Point) UnmarshalJSON(data []byte) error {
+	return UnmarshalStringOrObject(data, p)
 }
 
-func (r *Rect) String() string {
-	return fmt.Sprintf("%dx%d", r.X, r.Y)
+func (p Point) String() string {
+	return fmt.Sprintf("%dx%d", p.X, p.Y)
 }
 
-func (r *Rect) MarshalJSON() ([]byte, error) {
-	return json.Marshal(r.String())
+func (p Point) MarshalJSON() ([]byte, error) {
+	if p.StringEncoded {
+		return json.Marshal(p.String())
+	}
+	return json.Marshal(point(p))
 }
 
 type Geometry struct {
-	Size     Rect `json:"size"`
-	Position Rect `json:"pos"`
-	Extent   Rect `json:"ext"`
+	Size          Point `json:"size"`
+	Position      Point `json:"pos"`
+	Extent        Point `json:"ext"`
+	StringEncoded bool  `json:"-"`
 }
 type geometry Geometry
 
@@ -52,11 +59,13 @@ func (g *Geometry) DecodeFromString(str string) error {
 	g.Size.X, g.Size.Y = w, h
 	g.Position.X, g.Position.Y = x, y
 	g.Extent.X, g.Extent.Y = realW, realH
+	g.StringEncoded = true
 	return nil
 }
 
 func (g *Geometry) DecodeFromPlain(p geometry) error {
 	*g = Geometry(p)
+	g.StringEncoded = false
 	return nil
 }
 
@@ -65,5 +74,8 @@ func (g *Geometry) String() string {
 }
 
 func (g *Geometry) MarshalJSON() ([]byte, error) {
-	return json.Marshal(g.String())
+	if g.StringEncoded {
+		return json.Marshal(g.String())
+	}
+	return json.Marshal(geometry(*g))
 }
