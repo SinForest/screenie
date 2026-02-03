@@ -10,6 +10,8 @@ import (
 type PhysicalMonitor struct {
 	// Output is the name of an output as used by xrandr.
 	Output string `json:"output"`
+	// Extent is the physical size of the display, needed for virtual monitor config (god knows why…)
+	Extent *Point `json:"extent"`
 }
 
 type Output struct {
@@ -18,8 +20,8 @@ type Output struct {
 	Position        Point             `json:"position"`
 	Primary         bool              `json:"primary,omitempty"`
 	Rotation        rotation.Rotation `json:"rotation,omitempty"`
-	Rate            int               `json:"rate,omitempty"`
-	Monitors        []MonitorConfig   `json:"monitors,omitempty"`
+	Rate            float64           `json:"rate,omitempty"`
+	Monitors        MonitorConfig     `json:"monitors,omitempty"`
 }
 
 // MonitorConfig describes the virtual monitors that are defined on an output.

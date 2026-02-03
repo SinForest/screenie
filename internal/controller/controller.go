@@ -25,7 +25,7 @@ func (c *Controller) LoadProfiles(cfg config.Config) error {
 			return fmt.Errorf("profile %q already exists", cp.Name)
 		}
 		outputs := make([]output, len(cp.Outputs))
-		usedOutputs := make(map[string]int, len(cp.Outputs))
+		usedOutputs := make(map[string]int, len(cp.Outputs)*2)
 		hasPrimary := false
 		for i, o := range cp.Outputs {
 			// handle primary output
@@ -41,15 +41,16 @@ func (c *Controller) LoadProfiles(cfg config.Config) error {
 			}
 
 			// verify each output is only used once
-			out, ok := ref[o.OutputReference]
+			phys, ok := ref[o.OutputReference]
 			if !ok {
 				//TODO: allow OutputReference to be an xrandr output directly? Needs to be verified by xrandr.
 				return fmt.Errorf("reference %q (profile %q) is not assigned to an output", o.OutputReference, cp.Name)
 			}
-			if oldIdx, ok := usedOutputs[out]; ok {
-				return fmt.Errorf("xrandr output %q is defined multiple times in profile %q: at least in output %d and %d", o.OutputReference, cp.Name, oldIdx, i)
+			if oldIdx, ok := usedOutputs[phys.output]; ok {
+				return fmt.Errorf("xrandr output %q is defined for multiple outputs or monitors in profile %q: at least in output %d and %d", o.OutputReference, cp.Name, oldIdx, i)
 			}
-			usedOutputs[out] = i
+			usedOutputs[phys.output] = i
+
 			// verify fields
 			if o.Mode.X < 1 || o.Mode.Y < 1 {
 				return fmt.Errorf("mode of output %q in profile %q has non-positive components: %s", o.OutputReference, cp.Name, o.Mode)
@@ -64,15 +65,43 @@ func (c *Controller) LoadProfiles(cfg config.Config) error {
 			if o.Rate < 0 {
 				return fmt.Errorf("rate of output %q in profile %q is negative: %d", o.OutputReference, cp.Name, o.Rate)
 			}
-			// TODO: eval monitors
-			// TODO: add monitor names to usedOutputs and check
+
+			// validate monitors
+			monitors, err := evalMonitors(o.Monitors, config.RawMonitorConfig{
+				Name: phys.output,
+				Geometry: config.Geometry{
+					Size:     o.Mode,
+					Position: o.Position,
+					Extent:   phys.extent,
+				},
+			})
+			if err != nil {
+				return err
+			}
+			for _, mon := range monitors {
+				if i, ok := usedOutputs[mon.name]; ok {
+					return fmt.Errorf("monitor %q shares name with output %d or one of its monitors", mon.name, i)
+				}
+				usedOutputs[mon.name] = i
+			}
+			outputs[i] = output{
+				name:     phys.output,
+				mode:     o.Mode,
+				position: o.Position,
+				primary:  o.Primary,
+				rotation: o.Rotation,
+				rate:     o.Rate,
+				monitors: monitors,
+			}
 		}
 		if !hasPrimary {
 			return fmt.Errorf("no primary output for profile %q", cp.Name)
 		}
-
+		c.profiles[cp.Name] = profile{
+			outputs: outputs,
+		}
 	}
-	//TODO
+	return nil
 }
 
 func evalMonitors(cfg config.MonitorConfig, parent config.RawMonitorConfig) ([]monitor, error) {
@@ -82,24 +111,67 @@ func evalMonitors(cfg config.MonitorConfig, parent config.RawMonitorConfig) ([]m
 		return nil, errors.New("cannot define monitors over list and tree")
 	case len(cfg.Monitors) > 0:
 		out := make([]monitor, 0, len(cfg.Monitors))
-		//TODO: check intersections
-		for _, m := range cfg.Monitors {
+		usedMonitors := make(map[string]struct{})
+		for i, m := range cfg.Monitors {
+			if _, ok := usedMonitors[m.Name]; ok {
+				return nil, fmt.Errorf("duplicate monitor name %q in output %q", m.Name, parent.Name)
+			}
+			if m.Geometry.Size.X < 0 || m.Geometry.Size.Y < 0 {
+				return nil, fmt.Errorf("monitor %q on output %q has negative sides: %s", m.Name, parent.Name, m.Geometry.Size)
+			}
 			if m.Geometry.Position.X < parent.Geometry.Position.X ||
 				m.Geometry.Position.Y < parent.Geometry.Position.Y ||
 				m.Geometry.Position.X+m.Geometry.Size.X > parent.Geometry.Position.X+m.Geometry.Size.X ||
 				m.Geometry.Position.Y+m.Geometry.Size.Y > parent.Geometry.Position.Y+m.Geometry.Size.Y {
 				return nil, fmt.Errorf("monitor %q extends over its output %q: %s is outside %s", m.Name, parent.Name, m.Geometry, parent.Geometry)
 			}
+			for _, m2 := range cfg.Monitors[:i] {
+				// compare to already validated monitors for overlapping
+				if m.Geometry.Position.X >= m2.Geometry.Position.X+m2.Geometry.Size.X || // m is fully right of m2
+					m.Geometry.Position.Y >= m2.Geometry.Position.Y+m2.Geometry.Size.Y || // m is fully under m2
+					m2.Geometry.Position.X >= m.Geometry.Position.X+m.Geometry.Size.X || // m is fully left of m2
+					m2.Geometry.Position.Y >= m.Geometry.Position.Y+m.Geometry.Size.Y { // m is fully above m2
+					continue
+				}
+				return nil, fmt.Errorf("monitors %q and %q on output %q are intersecting", m.Name, m2.Name, parent.Name)
+			}
+			if m.Geometry.Extent == nil {
+				if parent.Geometry.Extent != nil {
+					m.Geometry.Extent = &config.Point{
+						X: int(float64(m.Geometry.Size.X) / float64(parent.Geometry.Size.X) * float64(parent.Geometry.Extent.X)),
+						Y: int(float64(m.Geometry.Size.Y) / float64(parent.Geometry.Size.Y) * float64(parent.Geometry.Extent.Y)),
+					}
+				}
+			}
+			out = append(out, monitor{
+				name:     m.Name,
+				geometry: m.Geometry,
+			})
+			usedMonitors[m.Name] = struct{}{}
 		}
-		//TODO
+		return out, nil
+	case cfg.Tree != nil:
+		out := make([]monitor, 0, len(cfg.Monitors))
+		usedMonitors := make(map[string]struct{})
+		_ = usedMonitors[""] //TODO
+		return out, nil
 	}
+	return nil, nil // no monitors defined
 }
 
-func evalReferences(phys map[string]config.PhysicalMonitor) (map[string]string, error) {
-	ref := make(map[string]string)
+type physicalMonitor struct {
+	output string
+	extent *config.Point
+}
+
+func evalReferences(phys map[string]config.PhysicalMonitor) (map[string]physicalMonitor, error) {
+	ref := make(map[string]physicalMonitor)
 	for name, monitor := range phys {
 		//TODO: if there are more ways to config physical monitors, eval them here
-		ref[name] = monitor.Output
+		ref[name] = physicalMonitor{
+			output: monitor.Output,
+			extent: monitor.Extent, //TODO: this is a pointer… do we want to deep copy here?
+		}
 	}
 	return ref, nil
 }
