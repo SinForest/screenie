@@ -1,37 +1,36 @@
-package api_test
+package config_test
 
 import (
 	"encoding/json"
 	"strings"
 	"testing"
 
+	"example.com/todo/screenie/internal/config"
 	"github.com/google/go-cmp/cmp"
-
-	"example.com/todo/screenie/internal/api"
 )
 
 func TestPoint(t *testing.T) {
 	tcs := []struct {
 		name          string
 		encoded       []byte
-		decoded       api.Point
+		decoded       config.Point
 		wantDecodeErr string
 	}{
 		{
 			name:    "string",
 			encoded: []byte(`"12x34"`),
-			decoded: api.Point{12, 34, true},
+			decoded: config.Point{12, 34, true},
 		}, {
 			name:    "json",
 			encoded: []byte(`{"x":7,"y":9}`),
-			decoded: api.Point{7, 9, false},
+			decoded: config.Point{7, 9, false},
 		},
 		//TODO: add failure tests
 	}
 
 	for _, tc := range tcs {
 		t.Run(tc.name+"/decode", func(t *testing.T) {
-			var got api.Point
+			var got config.Point
 			err := json.Unmarshal(tc.encoded, &got)
 			if err != nil {
 				if tc.wantDecodeErr == "" {

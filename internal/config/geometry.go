@@ -1,4 +1,4 @@
-package api
+package config
 
 import (
 	"encoding/json"
@@ -44,21 +44,24 @@ func (p Point) MarshalJSON() ([]byte, error) {
 }
 
 type Geometry struct {
-	Size          Point `json:"size"`
-	Position      Point `json:"pos"`
-	Extent        Point `json:"ext"`
-	StringEncoded bool  `json:"-"`
+	Size          Point  `json:"size"`
+	Position      Point  `json:"pos"`
+	Extent        *Point `json:"ext"`
+	StringEncoded bool   `json:"-"`
 }
 type geometry Geometry
 
 func (g *Geometry) DecodeFromString(str string) error {
 	var x, y, w, h, realW, realH int
-	if _, err := fmt.Sscanf(str, "%d/%dx%d/%d+%d+%d", &w, &realW, &h, &realH, &x, &y); err != nil {
-		return fmt.Errorf("invalid Geometry string %q, expected \"<W>/<realW>x<H>/<realH>+<X>+<Y>\": %w", str, err)
+	g.Extent = nil
+	if _, err := fmt.Sscanf(str, "%dx%d+%d+%d", &w, &h, &x, &y); err != nil {
+		if _, err := fmt.Sscanf(str, "%d/%dx%d/%d+%d+%d", &w, &realW, &h, &realH, &x, &y); err != nil {
+			return fmt.Errorf("invalid Geometry string %q, expected \"<W>/<realW>x<H>/<realH>+<X>+<Y>\" or \"<W>x<H>+<X>+<Y>\"", str)
+		}
+		g.Extent = &Point{X: realW, Y: realH}
 	}
 	g.Size.X, g.Size.Y = w, h
 	g.Position.X, g.Position.Y = x, y
-	g.Extent.X, g.Extent.Y = realW, realH
 	g.StringEncoded = true
 	return nil
 }
@@ -70,6 +73,9 @@ func (g *Geometry) DecodeFromPlain(p geometry) error {
 }
 
 func (g *Geometry) String() string {
+	if g.Extent == nil {
+		return fmt.Sprintf("%dx%d+%d+%d", g.Size.X, g.Size.Y, g.Position.X, g.Position.Y)
+	}
 	return fmt.Sprintf("%d/%dx%d/%d+%d+%d", g.Size.X, g.Extent.X, g.Size.Y, g.Extent.Y, g.Position.X, g.Position.Y)
 }
 
