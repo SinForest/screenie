@@ -6,6 +6,7 @@ import (
 
 	"example.com/todo/screenie/internal/config"
 	"example.com/todo/screenie/internal/config/rotation"
+	"example.com/todo/screenie/internal/config/split"
 )
 
 type Controller struct {
@@ -151,9 +152,141 @@ func evalMonitors(cfg config.MonitorConfig, parent config.RawMonitorConfig) ([]m
 		}
 		return out, nil
 	case cfg.Tree != nil:
-		out := make([]monitor, 0, len(cfg.Monitors))
+		if parent.Geometry.Extent == nil {
+			return nil, fmt.Errorf("cannot evaluate montior tree for output %s: does not have physical extent", parent.Name)
+		}
+		var out []monitor
 		usedMonitors := make(map[string]struct{})
-		_ = usedMonitors[""] //TODO
+		var f func(*split.Split, config.Geometry) error
+		f = func(s *split.Split, geom config.Geometry) error {
+			//TODO: hand down slice of directions/thisthat, so a split can be identified in an error?
+			if s.Direction == split.None {
+				if s.Name == "" {
+					return errors.New("split has direction None and no Name")
+				}
+				out = append(out, monitor{
+					name:     s.Name,
+					geometry: geom,
+				})
+				if _, ok := usedMonitors[s.Name]; ok {
+					return fmt.Errorf("duplicate montior name %q in output %q", s.Name, parent.Name)
+				}
+				return nil
+			}
+
+			if s.Portion <= 0 {
+				return fmt.Errorf("split has non-positive portion: %.2f", s.Portion)
+			}
+			if s.This == nil || s.Other == nil {
+				return fmt.Errorf("non-None splits need to have children splits")
+			}
+
+			var this, that config.Geometry
+			switch s.Direction {
+			case split.Up, split.Down:
+				portion := int(s.Portion)
+				if s.Portion < 1 {
+					portion = int(float64(geom.Size.Y) * s.Portion)
+				}
+				if portion > geom.Size.Y {
+					return fmt.Errorf("split has portion exceeding parent: %d vs %d", portion, geom.Size.Y)
+				}
+
+				// define this and that for split.Up
+				this = config.Geometry{
+					Size: config.Point{
+						X: geom.Size.X,
+						Y: portion,
+					},
+					Position: config.Point{
+						X: geom.Position.X,
+						Y: geom.Position.Y,
+					},
+					Extent: &config.Point{
+						X: geom.Extent.X,
+						Y: int(float64(portion) / float64(geom.Size.Y) * float64(geom.Extent.Y)),
+					},
+				}
+				that = config.Geometry{
+					Size: config.Point{
+						X: geom.Size.X,
+						Y: geom.Size.Y - portion,
+					},
+					Position: config.Point{
+						X: geom.Position.X,
+						Y: geom.Position.Y + portion,
+					},
+					Extent: &config.Point{
+						X: geom.Extent.X,
+						Y: int(float64(geom.Size.Y-portion) / float64(geom.Size.Y) * float64(geom.Extent.Y)),
+					},
+				}
+
+				// swap sizes and shift splitting axis for split.Down
+				if s.Direction == split.Down {
+					this.Size.Y, that.Size.Y = that.Size.Y, this.Size.Y
+					this.Extent.Y, that.Extent.Y = that.Extent.Y, this.Extent.Y
+					that.Position.Y = geom.Position.Y + geom.Size.Y - portion
+				}
+
+			case split.Left, split.Right:
+				portion := int(s.Portion)
+				if s.Portion < 1 {
+					portion = int(float64(geom.Size.X) * s.Portion)
+				}
+				if portion > geom.Size.X {
+					return fmt.Errorf("split has portion exceeding parent: %d vs %d", portion, geom.Size.Y)
+				}
+
+				// define this and that for split.Left
+				this = config.Geometry{
+					Size: config.Point{
+						X: portion,
+						Y: geom.Size.Y,
+					},
+					Position: config.Point{
+						X: geom.Position.X,
+						Y: geom.Position.Y,
+					},
+					Extent: &config.Point{
+						X: int(float64(portion) / float64(geom.Size.X) * float64(geom.Extent.X)),
+						Y: geom.Extent.Y,
+					},
+				}
+				that = config.Geometry{
+					Size: config.Point{
+						X: geom.Size.X - portion,
+						Y: geom.Size.Y,
+					},
+					Position: config.Point{
+						X: geom.Position.X + portion,
+						Y: geom.Position.Y,
+					},
+					Extent: &config.Point{
+						X: int(float64(geom.Size.X-portion) / float64(geom.Size.X) * float64(geom.Extent.X)),
+						Y: geom.Extent.Y,
+					},
+				}
+
+				// swap sizes and shift splitting axis for split.Right
+				if s.Direction == split.Right {
+					this.Size.X, that.Size.X = that.Size.X, this.Size.X
+					this.Extent.X, that.Extent.X = that.Extent.X, this.Extent.X
+					that.Position.X = geom.Position.X + geom.Size.X - portion
+				}
+
+			default:
+				return fmt.Errorf("unknown split direction %d", s.Direction)
+			}
+			err := f(s.This, this)
+			if err != nil {
+				return err
+			}
+			return f(s.Other, that)
+		}
+		if err := f(cfg.Tree, parent.Geometry); err != nil {
+			return nil, err
+		}
 		return out, nil
 	}
 	return nil, nil // no monitors defined

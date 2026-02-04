@@ -72,14 +72,14 @@ func (g *Geometry) DecodeFromPlain(p geometry) error {
 	return nil
 }
 
-func (g *Geometry) String() string {
+func (g Geometry) String() string {
 	if g.Extent == nil {
 		return fmt.Sprintf("%dx%d+%d+%d", g.Size.X, g.Size.Y, g.Position.X, g.Position.Y)
 	}
 	return fmt.Sprintf("%d/%dx%d/%d+%d+%d", g.Size.X, g.Extent.X, g.Size.Y, g.Extent.Y, g.Position.X, g.Position.Y)
 }
 
-func (g *Geometry) MarshalJSON() ([]byte, error) {
+func (g Geometry) MarshalJSON() ([]byte, error) {
 	if g.StringEncoded {
 		return json.Marshal(g.String())
 	}
